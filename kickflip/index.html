@@ -827,6 +827,7 @@ $('decode').onclick=async()=>{
   $('mTrans').value=setVinTransmission(d.TransmissionStyle,d.TransmissionSpeeds)||'';
   $('confirm').hidden=false;
   renderKnown();
+  if(globalThis.kickflipDealVin)globalThis.kickflipDealVin(vin);
   const errs=(d.ErrorCode&&d.ErrorCode!=='0')?' Decoder notes: '+d.ErrorText:'';
   clearOcrStatus();
   msg('Decoded. Confirm fields below.'+errs);
@@ -1211,8 +1212,13 @@ function dmCompute(d,r){
   $('dmLowball').innerHTML=o.lowball.map(l=>'<tr><td>'+l.pct+'%</td><td>'+(o.ask>0?money(l.offer):'—')+'</td><td class="'+(l.clears?'clear':'miss')+'">'+(o.ask>0?(l.clears?'Clears':'Misses'):'—')+'</td></tr>').join('');
   $('dmBarPreset').textContent=active().name;
   $('dmBarAmt').textContent=o.resale>0?money(o.ceiling):'—';
-  $('dmBarVerdict').textContent=o.verdict+(o.need>0&&o.ceiling>0?' ('+money(o.need)+' off)':'');
-  $('dmBarDown').textContent=o.resale>0?'Downside ceiling '+money(o.downside):'';
+  const baseOnly=o.ask>0&&o.ask<=o.ceiling&&o.ask>o.downside;
+  $('dmBarVerdict').textContent=o.verdict+(o.need>0&&o.ceiling>0?' ('+money(o.need)+' off)':'')+(baseOnly?' — base clears, downside doesn\'t':'');
+  const barSub=[];
+  if(o.resale>0&&$('dmEvidence').value!=='verified')
+   barSub.push('Estimate — '+($('dmEvidence').value==='bids'?'bids':'asking prices')+', not verified sales');
+  if(o.resale>0)barSub.push('Downside ceiling '+money(o.downside));
+  $('dmBarDown').textContent=barSub.join(' · ');
   const def=dmCompute(d,DM_DEFAULT);
   $('dmDelta').textContent=$('dmPreset').value==='mine'&&o.resale>0?
    'My Rules vs Kickflip Default: '+(o.ceiling-def.ceiling>=0?'+':'')+money(o.ceiling-def.ceiling)+' on max offer':'';
@@ -1244,19 +1250,29 @@ function dmCompute(d,r){
   }catch(e){$('dmPresetMsg').textContent='Import failed — paste exported rules text.';}
  };
  /* Vehicle switch clears deal inputs; rules stay. No cost carryover. */
- let vehSig='';
+ let vehSig='',lastVin='';
  function vehSignature(){
   return ['vYear','vMake','vModel','mYear','mMakeSel','mModel','mMake','mModelText'].map(id=>{const el=$(id);return el?el.value:'';}).join('|');
  }
+ function resetDeal(){
+  $('dmAsk').value='';$('dmResale').value='';$('dmRepairs').value='0';$('dmOther').value='0';
+  $('dmEvidence').value='asking';
+  applyRules(active(),true);render();
+ }
  function maybeResetDeal(){
   const sig=vehSignature();
-  if(vehSig&&sig!==vehSig){
-   $('dmAsk').value='';$('dmResale').value='';$('dmRepairs').value='0';$('dmOther').value='0';
-   $('dmEvidence').value='asking';
-   applyRules(active(),true);render();
-  }
+  if(vehSig&&sig!==vehSig)resetDeal();
   vehSig=sig;
  }
+ /* Decode writes fields without firing change events, and two VINs of
+    the same year/make/model share a signature — so the VIN itself is
+    the identity. Different VIN (or a changed vehicle) resets the deal;
+    refreshing the same VIN keeps it. My Rules always stay. */
+ globalThis.kickflipDealVin=function(vin){
+  const sig=vehSignature();
+  if((lastVin&&vin!==lastVin)||(vehSig&&sig!==vehSig))resetDeal();
+  vehSig=sig;lastVin=vin;
+ };
  ['vYear','vMake','vModel','mYear','mMakeSel','mModel','mMake','mModelText'].forEach(id=>{
   const el=$(id);if(!el)return;
   const oc=el.onchange,oi=el.oninput;
