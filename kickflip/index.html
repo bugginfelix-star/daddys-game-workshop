@@ -57,7 +57,7 @@ textarea{width:100%;min-height:64px;padding:11px;background:#f9fbfa;border:1px s
 <label>Engine<select id="vEngineSel" disabled></select></label>
 <label>Other engine (overrides list)<input id="vEngine" class="plain" placeholder="Type it if not listed"></label>
 <p class="small" id="vEngineNote"></p>
-<label>Trim (verify — decoders err here)<input id="vTrim" class="plain"></label>
+<label>Trim (decoded — confirm on truck, edit if wrong)<input id="vTrim" class="plain"></label><p class="small" id="vTrimNote"></p>
 <label>Transmission<select id="vTrans"><option value="">Unknown</option><option>Automatic</option><option>Manual</option><option>CVT</option><option value="Dual-clutch">Dual-clutch (DCT)</option></select></label>
 </div></div>
 <section class="entry-path" id="manual">
@@ -815,7 +815,9 @@ $('decode').onclick=async()=>{
   if(!d||(!d.Make&&!d.ModelYear)){msg('Decode failed: '+(d&&d.ErrorText?d.ErrorText:'no result')+' Use dropdown lookup below.');return}
   $('vYear').value=d.ModelYear||'';$('vMake').value=title(d.Make||'');$('vModel').value=d.Model||'';
   $('vEngine').value=[d.DisplacementL?d.DisplacementL+'L':'',d.EngineCylinders?d.EngineCylinders+'-cyl':'',d.EngineModel||''].filter(Boolean).join(' ');
-  $('vTrim').value=d.Trim||'';
+  const gmTrim=gmTruckTrim(vin,d.Make,d.Model,d.ModelYear);
+  $('vTrim').value=gmTrim||d.Trim||'';
+  const tn=$('vTrimNote');if(tn)tn.textContent=gmTrim?'Trim from GM VIN card.':(d.Trim?'Decoder trim — unverified.':'');
   syncPicker($('vMake').value,$('vModel').value,$('vYear').value,$('vEngine').value);
   const engText=$('vEngine').value;
   fillEngines('v').then(()=>{applyEngineText('v',engText);renderKnown()});
@@ -848,6 +850,19 @@ function setVinTransmission(style,speeds){
   const o=new Option(label,label);o.dataset=o.dataset||{};o.dataset.vin='1';sel.add(o);sel.value=label;
  }else sel.value=type;
  return type;
+}
+
+/*TRIM-FIX-2026-12-12 GM VIN card outranks vPIC trim (Case 6 CS=LT
+   decoded LTZ). 2010-2013 Silverado/Sierra positions 5-6 only.*/
+function gmTruckTrim(vin,make,model,year){
+ const y=parseInt(year,10);if(!(y>=2010&&y<=2013))return '';
+ const code=String(vin||'').slice(4,6).toUpperCase();
+ const m=String(model||'').toLowerCase(),mk=String(make||'').toLowerCase();
+ const sil={CP:'Work Truck',CR:'LS',CS:'LT',CT:'LTZ',CU:'Hybrid',CV:'Work Truck',CX:'LT',CY:'LTZ',CZ:'Work Truck',C0:'LT',C1:'LTZ',KP:'Work Truck',KR:'LS',KS:'LT',KT:'LTZ',KU:'Hybrid',KV:'Work Truck',KX:'LT',KY:'LTZ',KZ:'Work Truck',K0:'LT',K1:'LTZ'};
+ const sie={CT:'Work Truck',CU:'SL',CV:'SLE',CW:'SLT',CX:'Denali',CY:'Hybrid',CZ:'Work Truck',C0:'SLE',C1:'SLT',C2:'Work Truck',C3:'SLE',C4:'SLT',KT:'Work Truck',KU:'SL',KV:'SLE',KX:'Denali',KY:'Hybrid',KZ:'Work Truck',K0:'SLE',K1:'SLT',K2:'Work Truck',K3:'SLE',K4:'SLT'};
+ if(m.indexOf('silverado')>=0&&mk.indexOf('chev')>=0)return sil[code]||'';
+ if(m.indexOf('sierra')>=0&&mk.indexOf('gmc')>=0)return sie[code]||'';
+ return '';
 }
 function title(s){return s.toLowerCase().replace(/\b\w/g,c=>c.toUpperCase())}
 /*VIN-PHOTO-START*/
