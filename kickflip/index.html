@@ -1163,10 +1163,12 @@ function dmCompute(d,r){
  try{mine=JSON.parse(localStorage.getItem('kickflipMyRules')||'null');}catch(e){}
  if(!mine||typeof mine!=='object')mine=Object.assign({},DM_DEFAULT,{name:'My Rules'});
  const active=()=>$('dmPreset').value==='mine'?mine:DM_DEFAULT;
- function applyRules(r){
+ function applyRules(r,resetCosts){
   $('dmRate').value=r.rate;$('dmFloor').value=r.floor;$('dmLabor').value=r.labor;
-  $('dmDetail').value=r.detail;$('dmInspection').value=r.inspection;$('dmHistory').value=r.history;
-  $('dmTitle').value=r.title;$('dmReg').value=r.reg;$('dmHolding').value=r.holding;$('dmReserve').value=r.reserve;
+  if(resetCosts){
+   $('dmDetail').value=r.detail;$('dmInspection').value=r.inspection;$('dmHistory').value=r.history;
+   $('dmTitle').value=r.title;$('dmReg').value=r.reg;$('dmHolding').value=r.holding;$('dmReserve').value=r.reserve;
+  }
   const locked=$('dmPreset').value!=='mine';
   ['dmRate','dmFloor','dmLabor'].forEach(id=>$(id).disabled=locked);
  }
@@ -1174,7 +1176,7 @@ function dmCompute(d,r){
  function readRules(){return{rate:num('dmRate'),floor:num('dmFloor'),labor:num('dmLabor')};}
  function saveMine(){
   if($('dmPreset').value!=='mine')return;
-  mine=Object.assign({},mine,readRules(),{detail:num('dmDetail'),inspection:num('dmInspection'),history:num('dmHistory'),title:num('dmTitle'),reg:num('dmReg'),holding:num('dmHolding'),reserve:num('dmReserve')});
+  mine=Object.assign({},mine,readRules());
   try{localStorage.setItem('kickflipMyRules',JSON.stringify(mine));}catch(e){}
  }
  function render(){
@@ -1212,7 +1214,7 @@ function dmCompute(d,r){
  };
  $('dmExport').onclick=()=>{
   const r=Object.assign({},active(),readRules());
-  $('dmPresetText').value=JSON.stringify({kickflipRules:{name:r.name,rate:r.rate,floor:r.floor,labor:r.labor,detail:num('dmDetail'),inspection:num('dmInspection'),history:num('dmHistory'),title:num('dmTitle'),reg:num('dmReg'),holding:num('dmHolding'),reserve:num('dmReserve')}});
+  $('dmPresetText').value=JSON.stringify({kickflipRules:{name:r.name,rate:r.rate,floor:r.floor,labor:r.labor,detail:r.detail,inspection:r.inspection,history:r.history,title:r.title,reg:r.reg,holding:r.holding,reserve:r.reserve}});
   $('dmPresetMsg').textContent='Rules exported. No VIN or deal data included.';
  };
  $('dmImport').onclick=()=>{
@@ -1235,7 +1237,8 @@ function dmCompute(d,r){
   const sig=vehSignature();
   if(vehSig&&sig!==vehSig){
    $('dmAsk').value='';$('dmResale').value='';$('dmRepairs').value='0';$('dmOther').value='0';
-   applyRules(active());render();
+   $('dmEvidence').value='asking';
+   applyRules(active(),true);render();
   }
   vehSig=sig;
  }
@@ -1245,7 +1248,7 @@ function dmCompute(d,r){
   el.onchange=e=>{if(oc)oc(e);maybeResetDeal();};
   el.oninput=e=>{if(oi)oi(e);maybeResetDeal();};
  });
- applyRules(DM_DEFAULT);vehSig=vehSignature();render();
+ applyRules(DM_DEFAULT,true);vehSig=vehSignature();render();
 })();
 
 </script></html>
