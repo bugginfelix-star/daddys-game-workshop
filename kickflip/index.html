@@ -84,6 +84,9 @@ textarea{width:100%;min-height:64px;padding:11px;background:#f9fbfa;border:1px s
 <label>Expected resale<input id="dmResale" class="plain" inputmode="decimal" placeholder="4800"></label>
 <label>Resale basis<select id="dmEvidence"><option value="asking">Asking prices</option><option value="bids">Bids</option><option value="verified">Verified sales</option></select></label>
 <label>Repair estimate<input id="dmRepairs" class="plain" inputmode="decimal" value="0"></label>
+<label>Hidden-repair stress<input id="dmHiddenStress" class="plain" inputmode="decimal" value="500"></label>
+<label>Full cash price<select id="dmCashConfirmed"><option value="no">Not confirmed — verify first</option><option value="yes">Confirmed full cash price</option></select></label>
+<label>Title status<select id="dmTitleStatus"><option value="unknown">Unknown — verify first</option><option value="clean">Clean title confirmed</option><option value="salvage">Salvage / rebuilt confirmed</option><option value="none">No title confirmed</option></select></label>
 <label>Detail<input id="dmDetail" class="plain" inputmode="decimal"></label>
 <label>Inspection<input id="dmInspection" class="plain" inputmode="decimal"></label>
 <label>History report<input id="dmHistory" class="plain" inputmode="decimal"></label>
@@ -93,7 +96,7 @@ textarea{width:100%;min-height:64px;padding:11px;background:#f9fbfa;border:1px s
 <label>Reserve<input id="dmReserve" class="plain" inputmode="decimal"></label>
 <label>Tax / doc / other<input id="dmOther" class="plain" inputmode="decimal" value="0"></label>
 </div>
-<p class="small" id="dmEstimate" hidden>Estimate only — resale from asking prices, not verified sales.</p>
+<p class="small" id="dmEstimate" hidden></p>
 <div class="wf" id="dmWaterfall" aria-live="polite"></div>
 <table class="dm-rows"><tbody id="dmSummary"></tbody></table>
 <h3>Lowball scenarios</h3>
@@ -518,7 +521,14 @@ function nhtsaVehicle(veh){
   'Sierra 2500HD':'Sierra 2500','Sierra 3500HD':'Sierra 3500'};
  if(special[model])model=special[model];
  if(make==='Dodge'&&/^(1500|2500|3500)$/.test(model))model='Ram '+model;
- return{year:String(veh.year).trim(),make:make,model:model};
+ const ramNum=String(veh.model||'').match(/\b(1500|2500|3500)\b/);
+ const yearNum=parseInt(veh.year,10);
+ let outMake=make;
+ if((make==='Dodge'||make==='Ram')&&ramNum){
+  if(yearNum>=2011){outMake='Ram';model=ramNum[1];}
+  else{outMake='Dodge';model='Ram '+ramNum[1];}
+ }
+ return{year:String(veh.year).trim(),make:outMake,model:model};
 }
 function nhtsaUrl(path,params){
  const q=Object.keys(params).map(k=>encodeURIComponent(k)+'='+encodeURIComponent(params[k])).join('&');
@@ -572,18 +582,24 @@ function liveSafetyHtml(state){
  const fetched=state.fetchedAt.toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'});
  let h='<div class="card"><p><strong>NHTSA complaints &amp; recalls</strong></p>';
  h+='<p class="small">NHTSA • '+esc(fetched)+' • '+esc(state.year+' '+state.make+' '+state.model)+' • no VIN sent</p>';
- h+='<p><strong>Owner complaints:</strong> '+state.complaints.total.toLocaleString()+' owner reports (not failure rates)</p>';
- if(state.complaints.top.length){
+ if(state.complaintsAvailable===false)
+  h+='<p><strong>Owner complaints:</strong> unavailable — lookup failed, not zero.</p>';
+ else
+  h+='<p><strong>Owner complaints:</strong> '+state.complaints.total.toLocaleString()+' owner reports (not failure rates)'+(state.complaintsComplete===false?' — partial lookup':'')+'</p>';
+ if(state.complaintsAvailable!==false&&state.complaints.top.length){
   h+='<p class="small"><strong>Top complaint components:</strong></p><ul>';
   for(const item of state.complaints.top)
    h+='<li>'+esc(item.name)+' — '+item.count.toLocaleString()+'</li>';
    h+='</ul>';
    for(const item of state.complaints.top.slice(0,4))
     h+='<a class="button alt" target="_blank" rel="noopener" href="'+gsearch((state.vehLabel||(state.year+' '+state.make+' '+state.model))+' '+item.name+' complaints problems')+'">Search '+esc(item.name)+' complaints</a>';
-  }else h+='<p class="small">Complaint components: none returned.</p>';
+  }else if(state.complaintsAvailable!==false)h+='<p class="small">Complaint components: none returned.</p>';
  const n=state.recalls.length;
- h+='<p><strong>Recall campaigns:</strong> '+n+'</p>';
- if(n){
+ if(state.recallsAvailable===false)
+  h+='<p><strong>Recall campaigns:</strong> unavailable — lookup failed, not zero.</p>';
+ else
+  h+='<p><strong>Recall campaigns:</strong> '+n+(state.recallsComplete===false?' — partial lookup':'')+'</p>';
+ if(state.recallsAvailable!==false&&n){
   h+='<ul>';
   for(const r of state.recalls){
    const bits=[r.campaign,r.component];
@@ -616,10 +632,15 @@ async function fetchLiveSafety(key,veh){
   }
   const settled=await Promise.allSettled(jobs);
   const complaintRows=new Map(),recallRows=new Map();
-  let successes=0;
-  for(const s of settled){
-   if(s.status!=='fulfilled')continue;
+  let successes=0,complaintSuccesses=0,recallSuccesses=0,complaintFailures=0,recallFailures=0;
+  settled.forEach((s,i)=>{
+   const kind=i%2===0?'complaints':'recalls';
+   if(s.status!=='fulfilled'){
+    if(kind==='complaints')complaintFailures++;else recallFailures++;
+    return;
+   }
    successes++;
+   if(kind==='complaints')complaintSuccesses++;else recallSuccesses++;
    const rows=s.value.d.results||[];
    if(s.value.kind==='complaints'){
     for(const r of rows){
@@ -632,7 +653,7 @@ async function fetchLiveSafety(key,veh){
      if(!recallRows.has(id))recallRows.set(id,r);
     }
    }
-  }
+  });
   if(!successes)throw new Error('No NHTSA endpoint returned data');
   const counts={};
   for(const r of complaintRows.values()){
@@ -654,7 +675,9 @@ async function fetchLiveSafety(key,veh){
   })).sort((a,b)=>b.sort.localeCompare(a.sort));
   liveSafetyCache[key]={status:'ok',year:nv.year,make:nv.make,model:nv.model,
    vehLabel:[veh.year,veh.make,veh.model,veh.engine,veh.transmission].filter(Boolean).join(' '),
-   fetchedAt:new Date(),complaints:{total:complaintRows.size,top:top},recalls:recalls};
+   fetchedAt:new Date(),complaints:{total:complaintRows.size,top:top},recalls:recalls,
+   complaintsAvailable:complaintSuccesses>0,recallsAvailable:recallSuccesses>0,
+   complaintsComplete:complaintFailures===0,recallsComplete:recallFailures===0};
  }catch(e){
   liveSafetyCache[key]={status:'error'};
  }
@@ -752,10 +775,16 @@ function paintFieldFlags(state){
  const n=state.recalls.length;
  const park=state.recalls.filter(r=>r.parkIt||r.parkOutside).length;
  const top=state.complaints.top&&state.complaints.top[0];
- let h='<p class="small"><strong>Recalls:</strong> '+n+' campaign'+(n===1?'':'s')
-  +(park?' — '+park+' park-it / park-outside':'')+'</p>';
- h+='<p class="small"><strong>Complaints:</strong> '+state.complaints.total.toLocaleString()
-  +' owner reports'+(top?', top '+esc(top.name)+' ('+top.count.toLocaleString()+')':'')+'</p>';
+ let h=state.recallsAvailable===false
+  ?'<p class="small"><strong>Recalls:</strong> unavailable — lookup failed, not zero.</p>'
+  :'<p class="small"><strong>Recalls:</strong> '+n+' campaign'+(n===1?'':'s')
+   +(park?' — '+park+' park-it / park-outside':'')
+   +(state.recallsComplete===false?' — partial lookup':'')+'</p>';
+ h+=state.complaintsAvailable===false
+  ?'<p class="small"><strong>Complaints:</strong> unavailable — lookup failed, not zero.</p>'
+  :'<p class="small"><strong>Complaints:</strong> '+state.complaints.total.toLocaleString()
+   +' owner reports'+(top?', top '+esc(top.name)+' ('+top.count.toLocaleString()+')':'')
+   +(state.complaintsComplete===false?' — partial lookup':'')+'</p>';
  box.innerHTML=h;
 }
 function renderKnown(){
@@ -1149,14 +1178,25 @@ $('lookup').onclick=()=>{
 /* DEAL-MATH-2026-12-12 locked model: required profit = greater of floor
    or rate x resale; labor inside ceiling; cash profit separate. */
 /*DEAL-MATH-CORE*/
-const DM_DEFAULT={name:'Kickflip Default',rate:20,floor:500,labor:250,detail:100,inspection:200,history:35,title:13.50,reg:0,holding:60,reserve:0};
+/*ATLAS-FOLLOWUP-2026-12-13*/
+const DM_DEFAULT={name:'Kickflip Default',rate:20,floor:500,labor:250,detail:100,inspection:200,history:35,title:13.50,reg:0,holding:60,reserve:0,hiddenStress:500};
 function dmCompute(d,r){
  const resale=+d.resale||0,ask=+d.ask||0,repairs=+d.repairs||0;
+ const hiddenStress=d.hiddenStress==null?(+r.hiddenStress||0):(+d.hiddenStress||0);
+ const stressRepairs=Math.max(repairs,hiddenStress);
  const costs=repairs+(+d.detail||0)+(+d.inspection||0)+(+d.history||0)+(+d.title||0)+(+d.reg||0)+(+d.holding||0)+(+d.reserve||0)+(+d.other||0);
  const required=Math.max(+r.floor||0,(+r.rate||0)/100*resale);
  const ceiling=resale-required-costs-(+r.labor||0);
- const downside=resale-required-(costs+repairs)-(+r.labor||0);
+ const downside=ceiling-stressRepairs;
  const breakEven=resale-costs-(+r.labor||0);
+ const resaleLow=resale*0.9,resaleHigh=resale*1.05;
+ const ceilingAt=v=>v-Math.max(+r.floor||0,(+r.rate||0)/100*v)-costs-(+r.labor||0);
+ const resaleLowCeiling=ceilingAt(resaleLow),resaleHighCeiling=ceilingAt(resaleHigh);
+ const priceRatio=resale>0&&ask>0?ask/resale:null;
+ const baitPrompt=priceRatio!=null&&priceRatio<0.35;
+ const cashConfirmed=d.cashConfirmed===true||d.cashConfirmed==='yes';
+ const titleStatus=d.titleStatus||'unknown';
+ const verified=cashConfirmed&&titleStatus!=='unknown';
  const cashAtAsk=ask?resale-ask-costs:null;
  const afterLaborAtAsk=cashAtAsk==null?null:cashAtAsk-(+r.labor||0);
  let verdict='Enter resale',need=null,needPct=null;
@@ -1169,7 +1209,12 @@ function dmCompute(d,r){
   else verdict='Only works if seller gives it away';
  }else if(resale>0)verdict='Enter asking price';
  const lowball=[25,30,35,40].map(pct=>{const offer=ask*(1-pct/100);return{pct,offer,clears:ask>0&&offer<=ceiling};});
- return{resale,ask,repairs,costs,required,ceiling,downside,breakEven,cashAtAsk,afterLaborAtAsk,verdict,need,needPct,lowball};
+ const positive=verdict==='Clears at ask'||verdict.startsWith('Within range');
+ const verifyFirst=positive&&!verified;
+ let displayVerdict=verifyFirst?'Verify first — confirm full cash price and title':verdict;
+ if(positive&&verified&&(titleStatus==='salvage'||titleStatus==='none'))
+  displayVerdict+=' — title risk confirmed';
+ return{resale,ask,repairs,hiddenStress,stressRepairs,costs,required,ceiling,downside,breakEven,cashAtAsk,afterLaborAtAsk,verdict,displayVerdict,verifyFirst,verified,cashConfirmed,titleStatus,priceRatio,baitPrompt,resaleLow,resaleHigh,resaleLowCeiling,resaleHighCeiling,need,needPct,lowball};
 }
 /*/DEAL-MATH-CORE*/
 (function(){
@@ -1188,7 +1233,7 @@ function dmCompute(d,r){
   const locked=$('dmPreset').value!=='mine';
   ['dmRate','dmFloor','dmLabor'].forEach(id=>$(id).disabled=locked);
  }
- function readDeal(){return{ask:num('dmAsk'),resale:num('dmResale'),repairs:num('dmRepairs'),detail:num('dmDetail'),inspection:num('dmInspection'),history:num('dmHistory'),title:num('dmTitle'),reg:num('dmReg'),holding:num('dmHolding'),reserve:num('dmReserve'),other:num('dmOther')};}
+ function readDeal(){return{ask:num('dmAsk'),resale:num('dmResale'),repairs:num('dmRepairs'),hiddenStress:num('dmHiddenStress'),cashConfirmed:$('dmCashConfirmed').value,titleStatus:$('dmTitleStatus').value,detail:num('dmDetail'),inspection:num('dmInspection'),history:num('dmHistory'),title:num('dmTitle'),reg:num('dmReg'),holding:num('dmHolding'),reserve:num('dmReserve'),other:num('dmOther')};}
  function readRules(){return{rate:num('dmRate'),floor:num('dmFloor'),labor:num('dmLabor')};}
  function saveMine(){
   if($('dmPreset').value!=='mine')return;
@@ -1198,7 +1243,15 @@ function dmCompute(d,r){
  function render(){
   saveMine();
   const d=readDeal(),r=readRules(),o=dmCompute(d,r);
-  $('dmEstimate').hidden=$('dmEvidence').value!=='asking'||!(o.resale>0);
+  const estimateBits=[];
+  if(o.resale>0&&$('dmEvidence').value==='asking')
+   estimateBits.push('Estimate only — asking-based resale range '+money(o.resaleLow)+'–'+money(o.resaleHigh)+' (base '+money(o.resale)+'), not verified sales.');
+  if(o.baitPrompt)
+   estimateBits.push('Ask is under 35% of resale — confirm this is the full cash price, not a down payment. Prompt only, not proof.');
+  if(o.verifyFirst)
+   estimateBits.push('Verify first: confirm the full cash price and title status before treating this as a buy.');
+  $('dmEstimate').hidden=!estimateBits.length;
+  $('dmEstimate').textContent=estimateBits.join(' ');
   const rows=[['Expected resale',o.resale,''],['Required profit',-o.required,'neg'],['Costs incl. repairs',-o.costs,'neg'],['Labor',-(+r.labor||0),'neg'],['Max offer',o.ceiling,'max']];
   $('dmWaterfall').innerHTML=o.resale>0?rows.map(x=>{
    const w=Math.max(0,Math.min(100,Math.abs(x[1])/o.resale*100));
@@ -1208,22 +1261,28 @@ function dmCompute(d,r){
    '<tr><td>Cash profit at ask</td><td>'+money(o.cashAtAsk)+'</td></tr>'+
    '<tr><td>Profit after labor at ask</td><td>'+money(o.afterLaborAtAsk)+'</td></tr>'+
    '<tr><td>Break-even buy price</td><td>'+money(o.resale>0?o.breakEven:null)+'</td></tr>'+
-   '<tr><td>Downside ceiling (repairs x2)</td><td>'+money(o.resale>0?o.downside:null)+'</td></tr>';
-  $('dmLowball').innerHTML=o.lowball.map(l=>'<tr><td>'+l.pct+'%</td><td>'+(o.ask>0?money(l.offer):'—')+'</td><td class="'+(l.clears?'clear':'miss')+'">'+(o.ask>0?(l.clears?'Clears':'Misses'):'—')+'</td></tr>').join('');
+   ($('dmEvidence').value==='asking'&&o.resale>0?
+    '<tr><td>Asking-based resale range</td><td>'+money(o.resaleLow)+'–'+money(o.resaleHigh)+'</td></tr>'+
+    '<tr><td>Low-case ceiling (resale -10%)</td><td>'+money(o.resaleLowCeiling)+'</td></tr>':'')+
+   '<tr><td>Downside ceiling ('+(o.repairs>0?'repairs stressed':'hidden-repair stress')+')</td><td>'+money(o.resale>0?o.downside:null)+'</td></tr>';
+  $('dmLowball').innerHTML=o.lowball.map(l=>'<tr><td>'+l.pct+'%</td><td>'+(o.ask>0?money(l.offer):'—')+'</td><td class="'+(l.clears?'clear':'miss')+'">'+(o.ask>0?(l.clears?(o.verified?'Clears':'Math clears — verify first'):'Misses'):'—')+'</td></tr>').join('');
   $('dmBarPreset').textContent=active().name;
   $('dmBarAmt').textContent=o.resale>0?money(o.ceiling):'—';
   const baseOnly=o.ask>0&&o.ask<=o.ceiling&&o.ask>o.downside;
-  $('dmBarVerdict').textContent=o.verdict+(o.need>0&&o.ceiling>0?' ('+money(o.need)+' off)':'')+(baseOnly?' — base clears, downside doesn\'t':'');
+  $('dmBarVerdict').textContent=o.displayVerdict+(o.need>0&&o.ceiling>0&&!o.verifyFirst?' ('+money(o.need)+' off)':'')+(baseOnly&&o.verified?' — base clears, downside doesn\'t':'');
   const barSub=[];
-  if(o.resale>0&&$('dmEvidence').value!=='verified')
-   barSub.push('Estimate — '+($('dmEvidence').value==='bids'?'bids':'asking prices')+', not verified sales');
+  if(o.resale>0&&$('dmEvidence').value==='asking')
+   barSub.push('Asking-based resale '+money(o.resaleLow)+'–'+money(o.resaleHigh));
+  else if(o.resale>0&&$('dmEvidence').value==='bids')
+   barSub.push('Estimate — bids, not verified sales');
+  if(o.baitPrompt)barSub.push('Confirm full cash price');
   if(o.resale>0)barSub.push('Downside ceiling '+money(o.downside));
   $('dmBarDown').textContent=barSub.join(' · ');
   const def=dmCompute(d,DM_DEFAULT);
   $('dmDelta').textContent=$('dmPreset').value==='mine'&&o.resale>0?
    'My Rules vs Kickflip Default: '+(o.ceiling-def.ceiling>=0?'+':'')+money(o.ceiling-def.ceiling)+' on max offer':'';
  }
- ['dmAsk','dmResale','dmRepairs','dmDetail','dmInspection','dmHistory','dmTitle','dmReg','dmHolding','dmReserve','dmOther','dmRate','dmFloor','dmLabor','dmEvidence'].forEach(id=>{
+ ['dmAsk','dmResale','dmRepairs','dmHiddenStress','dmCashConfirmed','dmTitleStatus','dmDetail','dmInspection','dmHistory','dmTitle','dmReg','dmHolding','dmReserve','dmOther','dmRate','dmFloor','dmLabor','dmEvidence'].forEach(id=>{
   $(id).oninput=render;$(id).onchange=render;
  });
  $('dmPreset').onchange=()=>{applyRules(active());render();};
@@ -1256,6 +1315,7 @@ function dmCompute(d,r){
  }
  function resetDeal(){
   $('dmAsk').value='';$('dmResale').value='';$('dmRepairs').value='0';$('dmOther').value='0';
+  $('dmHiddenStress').value='500';$('dmCashConfirmed').value='no';$('dmTitleStatus').value='unknown';
   $('dmEvidence').value='asking';
   applyRules(active(),true);render();
  }
