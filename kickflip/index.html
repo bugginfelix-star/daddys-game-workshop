@@ -1211,10 +1211,14 @@ function dmCompute(d,r){
  const lowball=[25,30,35,40].map(pct=>{const offer=ask*(1-pct/100);return{pct,offer,clears:ask>0&&offer<=ceiling};});
  const positive=verdict==='Clears at ask'||verdict.startsWith('Within range');
  const verifyFirst=positive&&!verified;
+ /*NO-TITLE-HOLD-2026-12-13*/
+ const titleHold=titleStatus==='none'&&resale>0&&ask>0;
  let displayVerdict=verifyFirst?'Verify first — confirm full cash price and title':verdict;
- if(positive&&verified&&(titleStatus==='salvage'||titleStatus==='none'))
+ if(positive&&verified&&titleStatus==='salvage')
   displayVerdict+=' — title risk confirmed';
- return{resale,ask,repairs,hiddenStress,stressRepairs,costs,required,ceiling,downside,breakEven,cashAtAsk,afterLaborAtAsk,verdict,displayVerdict,verifyFirst,verified,cashConfirmed,titleStatus,priceRatio,baitPrompt,resaleLow,resaleHigh,resaleLowCeiling,resaleHighCeiling,need,needPct,lowball};
+ if(titleHold)
+  displayVerdict='Hold — no title for a normal road flip';
+ return{resale,ask,repairs,hiddenStress,stressRepairs,costs,required,ceiling,downside,breakEven,cashAtAsk,afterLaborAtAsk,verdict,displayVerdict,verifyFirst,titleHold,verified,cashConfirmed,titleStatus,priceRatio,baitPrompt,resaleLow,resaleHigh,resaleLowCeiling,resaleHighCeiling,need,needPct,lowball};
 }
 /*/DEAL-MATH-CORE*/
 (function(){
@@ -1250,6 +1254,8 @@ function dmCompute(d,r){
    estimateBits.push('Ask is under 35% of resale — confirm this is the full cash price, not a down payment. Prompt only, not proof.');
   if(o.verifyFirst)
    estimateBits.push('Verify first: confirm the full cash price and title status before treating this as a buy.');
+  if(o.titleHold)
+   estimateBits.push('Hold: no title for a normal road flip. Math stays visible for parts, export, or title-recovery cases.');
   $('dmEstimate').hidden=!estimateBits.length;
   $('dmEstimate').textContent=estimateBits.join(' ');
   const rows=[['Expected resale',o.resale,''],['Required profit',-o.required,'neg'],['Costs incl. repairs',-o.costs,'neg'],['Labor',-(+r.labor||0),'neg'],['Max offer',o.ceiling,'max']];
@@ -1265,17 +1271,18 @@ function dmCompute(d,r){
     '<tr><td>Asking-based resale range</td><td>'+money(o.resaleLow)+'–'+money(o.resaleHigh)+'</td></tr>'+
     '<tr><td>Low-case ceiling (resale -10%)</td><td>'+money(o.resaleLowCeiling)+'</td></tr>':'')+
    '<tr><td>Downside ceiling ('+(o.repairs>0?'repairs stressed':'hidden-repair stress')+')</td><td>'+money(o.resale>0?o.downside:null)+'</td></tr>';
-  $('dmLowball').innerHTML=o.lowball.map(l=>'<tr><td>'+l.pct+'%</td><td>'+(o.ask>0?money(l.offer):'—')+'</td><td class="'+(l.clears?'clear':'miss')+'">'+(o.ask>0?(l.clears?(o.verified?'Clears':'Math clears — verify first'):'Misses'):'—')+'</td></tr>').join('');
+  $('dmLowball').innerHTML=o.lowball.map(l=>'<tr><td>'+l.pct+'%</td><td>'+(o.ask>0?money(l.offer):'—')+'</td><td class="'+(l.clears?'clear':'miss')+'">'+(o.ask>0?(l.clears?(o.titleHold?'Math clears — hold, no title':(o.verified?'Clears':'Math clears — verify first')):'Misses'):'—')+'</td></tr>').join('');
   $('dmBarPreset').textContent=active().name;
   $('dmBarAmt').textContent=o.resale>0?money(o.ceiling):'—';
   const baseOnly=o.ask>0&&o.ask<=o.ceiling&&o.ask>o.downside;
-  $('dmBarVerdict').textContent=o.displayVerdict+(o.need>0&&o.ceiling>0&&!o.verifyFirst?' ('+money(o.need)+' off)':'')+(baseOnly&&o.verified?' — base clears, downside doesn\'t':'');
+  $('dmBarVerdict').textContent=o.displayVerdict+(o.need>0&&o.ceiling>0&&!o.verifyFirst?' ('+money(o.need)+' off)':'')+(baseOnly&&o.verified&&!o.titleHold?' — base clears, downside doesn\'t':'');
   const barSub=[];
   if(o.resale>0&&$('dmEvidence').value==='asking')
    barSub.push('Asking-based resale '+money(o.resaleLow)+'–'+money(o.resaleHigh));
   else if(o.resale>0&&$('dmEvidence').value==='bids')
    barSub.push('Estimate — bids, not verified sales');
   if(o.baitPrompt)barSub.push('Confirm full cash price');
+  if(o.titleHold)barSub.push('No title — hold');
   if(o.resale>0)barSub.push('Downside ceiling '+money(o.downside));
   $('dmBarDown').textContent=barSub.join(' · ');
   const def=dmCompute(d,DM_DEFAULT);
