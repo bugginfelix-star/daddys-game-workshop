@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-12",
+  "updated": "2026-12-18",
   "games": {
     "quinton": [
       {
@@ -159,6 +159,14 @@
         "slug": "movie-poster-selling-simulator",
         "path": "games/family/movie-poster-selling-simulator/",
         "index_html": "games/family/movie-poster-selling-simulator/index.html"
+      }
+    ],
+    "dad": [
+      {
+        "title": "Crystal Heroes: Meadowvale Playtest",
+        "slug": "crystal-heroes-meadowvale",
+        "path": "games/dad/crystal-heroes-meadowvale/",
+        "index_html": "games/dad/crystal-heroes-meadowvale/index.html"
       }
     ]
   }
