@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#09102a">
+<title>Dad’s Games · Daddy’s Game Workshop</title>
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;min-height:100vh;color:#f7fbff;font:16px system-ui,-apple-system,Segoe UI,sans-serif;
+  background:radial-gradient(ellipse at 10% 0%,#28348d80,transparent 55%),
+             radial-gradient(ellipse at 95% 12%,#a91c8940,transparent 50%),#070a20;
+}
+main{width:min(100%,860px);margin:auto;padding:clamp(14px,4vw,30px)}
+a{color:inherit;text-decoration:none}
+.back{display:inline-flex;gap:10px;align-items:center;min-height:44px;color:#c5d9ff;font-weight:750;font-size:15px}
+.back span{font-size:22px}
+.back:hover{color:white;text-decoration:underline}
+h1{font-size:clamp(36px,8vw,58px);font-weight:950;margin:10px 0 24px;letter-spacing:-.035em;line-height:1.12;text-shadow:0 3px #152355,0 5px #3652dd}
+h1 svg{vertical-align:-.04em;width:1em;height:1em;filter:drop-shadow(0 0 12px #52dfff66)}
+article{margin-bottom:20px;overflow:hidden;border:2px solid #61f6ff;border-radius:23px;background:linear-gradient(#1b3061,#101937);box-shadow:0 10px 35px #0008,0 0 25px #57f7ff25}
+.cover{display:block;width:100%;height:clamp(140px,33vw,282px);object-fit:cover;object-position:50% 32%}
+.details{padding:clamp(16px,4vw,26px)}
+h2{margin:0;font-size:clamp(26px,6vw,38px);letter-spacing:-.025em;line-height:1.12}
+h2 span{display:block;margin:6px 0 0;font-size:clamp(17px,4vw,21px);color:#ffe480;letter-spacing:0}
+p{margin:14px 0 0;color:#e4eeff;line-height:1.45;font-weight:500}
+.actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:18px}
+.play,button{
+  display:flex;align-items:center;justify-content:center;gap:8px;min-height:54px;padding:10px 14px;
+  border:2px solid #91a7ff;border-radius:15px;background:#233c7b;color:white;cursor:pointer;
+  font:800 16px system-ui,sans-serif;box-shadow:0 4px 0 #050924;
+}
+.play{flex:2 1 145px;border-color:#c3ffcf;background:linear-gradient(#98ffad,#37d477);color:#002910;font-size:18px}
+button{flex:1 1 114px}
+.play:hover,button:hover{filter:brightness(1.12)}
+.play:active,button:active{transform:translateY(3px);box-shadow:none}
+:focus-visible{outline:3px solid #ffe480;outline-offset:3px}
+@media(max-height:500px) and (min-width:600px){
+  main{padding:8px 16px}h1{font-size:32px;margin:4px 0 14px}
+  .featured{display:grid;grid-template-columns:34% 1fr}
+  .cover{height:100%}.details{padding:14px}h2{font-size:24px}h2 span{font-size:16px}
+  p{font-size:14px;margin-top:9px}.actions{margin-top:10px}
+}
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="../../"><span aria-hidden="true">←</span> Daddy’s Game Workshop</a>
+  <h1><svg aria-hidden="true" viewBox="0 0 40 40" fill="none" stroke-linejoin="round">
+    <path d="M3 14 12 5h16l9 9-17 22Z" fill="#2798fc" stroke="#b4ffff" stroke-width="3"/>
+    <path d="m4 14 8-8 5 8 3-8 5 8 3-8 8 8Z" fill="#76ffff"/>
+    <path d="m14 14 6 20 6-20Z" fill="#81f9ff"/><path d="m26 14-6 20 16-20Z" fill="#5469ed"/>
+    <path d="M4 14h32M12 6l2 8 6-8 6 8 2-8" stroke="#fff" stroke-width="1.6"/>
+  </svg> Dad’s Games</h1>
+  <section id="games" aria-label="Games">
+    <article class="featured">
+      <img class="cover" src="meadowvale.webp" alt="The village pump beside Meadowvale’s river and stone bridge">
+      <div class="details">
+        <h2>Crystal Heroes<span>Meadowvale Playtest</span></h2>
+        <p>Pip’s boat just sailed uphill! Start at the village pump and find out what happened to the river.</p>
+        <div class="actions">
+          <a class="play" href="crystal-heroes-meadowvale/"><span aria-hidden="true">▶</span> Play Game</a>
+        </div>
+      </div>
+    </article>
+  </section>
+</main>
+<script>
+function addCopyButton(link) {
+  const button = document.createElement("button");
+  button.textContent = "Copy Link";
+  button.setAttribute("aria-live", "polite");
+  button.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(link.href);
+      button.textContent = "Copied!";
+      setTimeout(() => {button.textContent = "Copy Link"}, 2000);
+    } catch {
+      window.prompt("Copy the game link", link.href);
+    }
+  };
+  link.after(button);
+}
+
+// Keep the featured game playable even before the catalog loads.
+const games = document.getElementById("games");
+const featured = games.querySelector(".play");
+addCopyButton(featured);
+async function loadOtherGames() {
+  const response = await fetch("../manifest.json", {cache:"no-store"});
+  if (!response.ok) return;
+  const catalog = await response.json();
+  const seen = new Set([featured.href]);
+  for (const game of catalog.games.dad || []) {
+    if (!/^games\/dad\/[a-z0-9_-]+\/(?:index\.html)?$/i.test(game.path)) continue;
+    const url = new URL("../../" + game.path.replace(/index\.html$/, ""), location.href);
+    if (seen.has(url.href)) continue;
+    seen.add(url.href);
+    const card = document.createElement("article");
+    card.innerHTML = '<div class="details"><h2></h2><div class="actions"><a class="play">▶ Play Game</a></div></div>';
+    card.querySelector("h2").textContent = game.title || game.slug;
+    const link = card.querySelector(".play");
+    link.href = url.href;
+    addCopyButton(link);
+    games.append(card);
+  }
+}
+loadOtherGames().catch(() => console.warn("The game list could not be refreshed."));
+</script>
+</body>
+</html>
